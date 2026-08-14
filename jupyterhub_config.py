@@ -37,7 +37,8 @@ c.Authenticator.allowed_users = {
     "jaydmarks227@gmail.com",
     "pharamakas.a@gmail.com",
     "pharmakas007@gmail.com",
-    "ahmet.arca82@gmail.com"
+    "ahmet.arca82@gmail.com",
+    "pachrysanthi@gmail.com"
     }
 
 # --- Spawner: Docker ---
