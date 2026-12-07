@@ -31,23 +31,23 @@ c.Authenticator.admin_users = {"kerguler@gmail.com"}
 APPROVED_GROUP = "approved"
 c.Authenticator.allow_all = True
 
-c.JupyterHub.load_groups = {
-    APPROVED_GROUP: {
-        "users": [
-            "kerguler@gmail.com",
-            "veclim.cyi@gmail.com",
-            "daniele.dare@fmach.it",
-            "proestosy@gmail.com",
-            "pantelisgeor@gmail.com",
-            "mariehermy87@gmail.com",
-            "jaydmarks227@gmail.com",
-            "pharamakas.a@gmail.com",
-            "pharmakas007@gmail.com",
-            "ahmet.arca82@gmail.com",
-            "pachrysanthi@gmail.com",
-        ]
-    }
-}
+#c.JupyterHub.load_groups = {
+#    APPROVED_GROUP: {
+#        "users": [
+#            "kerguler@gmail.com",
+#            "veclim.cyi@gmail.com",
+#            "daniele.dare@fmach.it",
+#            "proestosy@gmail.com",
+#            "pantelisgeor@gmail.com",
+#            "mariehermy87@gmail.com",
+#            "jaydmarks227@gmail.com",
+#            "pharamakas.a@gmail.com",
+#            "pharmakas007@gmail.com",
+#            "ahmet.arca82@gmail.com",
+#            "pachrysanthi@gmail.com",
+#        ]
+#    }
+#}
 
 
 def is_approved(user):
@@ -79,58 +79,146 @@ def require_approval(spawner):
 c.Spawner.pre_spawn_hook = require_approval
 
 
-NOTIFY_EMAIL_TO = [a.strip() for a in os.getenv("NOTIFY_EMAIL_TO", "veclim.cyi@gmail.com").split(",") if a.strip()]
+c.JupyterHub.redirect_to_server = False
+
+
+NOTIFY_EMAIL_TO = [
+    address.strip()
+    for address in os.getenv(
+        "NOTIFY_EMAIL_TO", "veclim.cyi@gmail.com"
+    ).split(",")
+    if address.strip()
+]
 
 
 def _send_mail(subject, body):
     import smtplib
+    import ssl
     from email.message import EmailMessage
 
     host = os.getenv("SMTP_HOST", "").strip()
-    if not host or not NOTIFY_EMAIL_TO:
-        return
+    port = int(os.getenv("SMTP_PORT", "587"))
+    username = os.getenv("SMTP_USER", "").strip()
+    password = os.getenv("SMTP_PASSWORD", "")
+    sender = (
+        os.getenv("SMTP_FROM", "").strip()
+        or username
+    )
+
+    if not host:
+        raise RuntimeError("SMTP_HOST is not configured")
+
+    if not NOTIFY_EMAIL_TO:
+        raise RuntimeError("NOTIFY_EMAIL_TO is empty")
+
+    if not sender:
+        raise RuntimeError("SMTP_FROM or SMTP_USER is required")
+
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = os.getenv("SMTP_FROM") or os.getenv("SMTP_USER") or "jupyterhub@localhost"
+    msg["From"] = sender
     msg["To"] = ", ".join(NOTIFY_EMAIL_TO)
     msg.set_content(body)
-    with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=20) as s:
-        if os.getenv("SMTP_STARTTLS", "1").strip() == "1":
-            s.starttls()
-        if os.getenv("SMTP_USER"):
-            s.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD", ""))
-        s.send_message(msg)
+
+    context = ssl.create_default_context()
+
+    if port == 465:
+        with smtplib.SMTP_SSL(
+            host, port, timeout=20, context=context
+        ) as server:
+            if username:
+                server.login(username, password)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(
+            host, port, timeout=20
+        ) as server:
+            server.ehlo()
+
+            if os.getenv("SMTP_STARTTLS", "1") == "1":
+                server.starttls(context=context)
+                server.ehlo()
+
+            if username:
+                server.login(username, password)
+
+            server.send_message(msg)
 
 
-async def notify_new_user(authenticator, handler, authentication):
+async def notify_new_user(
+    authenticator, handler, authentication
+):
     import asyncio
     from datetime import datetime, timezone
 
-    name = authentication["name"] if isinstance(authentication, dict) else authentication
+    name = authentication["name"]
+
+    # Notify only for first-time registrations.
     if handler.find_user(name) is not None:
         return authentication
-    admin_url = os.getenv("HUB_PUBLIC_URL", "").strip()
-    if admin_url:
-        admin_url = admin_url.rstrip("/") + "/admin"
+
+    public_url = os.getenv(
+        "HUB_PUBLIC_URL", ""
+    ).strip().rstrip("/")
+
+    # HUB_PUBLIC_URL should be the site origin,
+    # for example https://veclim.com
+    if public_url:
+        admin_url = (
+            public_url
+            + handler.hub.base_url
+            + "admin"
+        )
     else:
-        req = handler.request
-        admin_url = "%s://%s%sadmin" % (req.protocol, req.host, handler.hub.base_url)
-    body = (
-        "A new user has signed in to the VEClim tutorials JupyterHub and is waiting for approval.\n\n"
-        "User: %s\nTime: %s UTC\n\n"
-        "Approve or remove them here (box 'Waiting for approval' at the top):\n%s\n"
-        % (name, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), admin_url)
+        request = handler.request
+        admin_url = (
+            f"{request.protocol}://{request.host}"
+            + handler.hub.base_url
+            + "admin"
+        )
+
+    timestamp = datetime.now(timezone.utc).strftime(
+        "%Y-%m-%d %H:%M UTC"
     )
+
+    subject = (
+        f"VEClim JupyterHub: access request from {name}"
+    )
+
+    body = (
+        "A new user has signed in to the "
+        "VEClim Tutorials JupyterHub.\n\n"
+        f"User: {name}\n"
+        f"Time: {timestamp}\n\n"
+        "The user is waiting for approval.\n\n"
+        "Admin page:\n"
+        f"{admin_url}\n\n"
+        "Grant access by adding the user "
+        "to the 'approved' group."
+    )
+
     try:
-        await asyncio.get_running_loop().run_in_executor(
-            None, _send_mail, "VEClim JupyterHub: access request from %s" % name, body)
-        authenticator.log.info("Approval request e-mail sent for %s", name)
-    except Exception as e:
-        authenticator.log.error("Could not send approval request e-mail for %s: %s", name, e)
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(
+            None, _send_mail, subject, body
+        )
+
+    except Exception:
+        authenticator.log.exception(
+            "Failed to send approval email for %s",
+            name
+        )
+    else:
+        authenticator.log.info(
+            "Approval notification sent for %s",
+            name
+        )
+
     return authentication
 
 
 c.Authenticator.post_auth_hook = notify_new_user
+
 
 # --- Spawner: Docker ---
 c.JupyterHub.spawner_class = "dockerspawner.DockerSpawner"
