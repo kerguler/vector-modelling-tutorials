@@ -9,7 +9,7 @@
     <p>Early-warning decision support platform for climate-sensitive vector-borne disease risk</p>
     {% set approved = user.admin or ('approved' in (user.groups | map(attribute='name') | list)) %}
     {% if not approved %}
-      <p class="alert alert-warning" style="margin-bottom:1.5rem;">Your account <strong>{{ user.name }}</strong> is waiting for approval by an administrator. You will be able to start your server once it has been approved. If it is urgent, please send us an <a target="_blank" rel="noopener noreferrer" href="mailto:kamil@awkwardoldbugger.com?cc=kerguler@cyi.ac.cy&subject=Request%20access%20to%20VEClim%20resources">email</a>.</p>
+      <p class="alert alert-warning" style="margin-bottom:1.5rem;">Your account <strong>{{ user.name }}</strong> is waiting for approval by an administrator. You will be able to start your server once it has been approved. If it is urgent, please send us an <a target="_blank" rel="noopener noreferrer" href="mailto:kamil@awkwardoldbugger.com?cc=veclim.cyi@gmail.com&subject=Request%20access%20to%20VEClim%20resources">email</a>.</p>
     {% endif %}
   </div>
   <div class="container">
