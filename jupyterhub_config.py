@@ -27,19 +27,110 @@ c.GoogleOAuthenticator.client_secret = os.getenv("GOOGLE_CLIENT_SECRET")
 c.GoogleOAuthenticator.oauth_callback_url = os.getenv("OAUTH_CALLBACK_URL")
 # Admin users (these must also exist in the host system)
 c.Authenticator.admin_users = {"kerguler@gmail.com"}
-c.Authenticator.allowed_users = {
-    "kerguler@gmail.com", 
-    "veclim.cyi@gmail.com",
-    "daniele.dare@fmach.it",
-    "proestosy@gmail.com",
-    "pantelisgeor@gmail.com",
-    "mariehermy87@gmail.com",
-    "jaydmarks227@gmail.com",
-    "pharamakas.a@gmail.com",
-    "pharmakas007@gmail.com",
-    "ahmet.arca82@gmail.com",
-    "pachrysanthi@gmail.com"
+
+APPROVED_GROUP = "approved"
+c.Authenticator.allow_all = True
+
+c.JupyterHub.load_groups = {
+    APPROVED_GROUP: {
+        "users": [
+            "kerguler@gmail.com",
+            "veclim.cyi@gmail.com",
+            "daniele.dare@fmach.it",
+            "proestosy@gmail.com",
+            "pantelisgeor@gmail.com",
+            "mariehermy87@gmail.com",
+            "jaydmarks227@gmail.com",
+            "pharamakas.a@gmail.com",
+            "pharmakas007@gmail.com",
+            "ahmet.arca82@gmail.com",
+            "pachrysanthi@gmail.com",
+        ]
     }
+}
+
+
+def is_approved(user):
+    return user.admin or any(g.name == APPROVED_GROUP for g in user.groups)
+
+
+def landing_page(handler):
+    user = handler.current_user
+    if user is not None and not is_approved(user):
+        return handler.hub.base_url + "home"
+    return handler.hub.base_url + "spawn"
+
+
+c.JupyterHub.default_url = landing_page
+
+
+def require_approval(spawner):
+    user = spawner.user
+    if is_approved(user):
+        return
+    from tornado import web
+    msg = ("Your account (%s) is waiting for approval by an administrator. "
+           "You will be able to start your server once it has been approved." % user.name)
+    err = web.HTTPError(403, msg)
+    err.jupyterhub_message = msg
+    raise err
+
+
+c.Spawner.pre_spawn_hook = require_approval
+
+
+NOTIFY_EMAIL_TO = [a.strip() for a in os.getenv("NOTIFY_EMAIL_TO", "veclim.cyi@gmail.com").split(",") if a.strip()]
+
+
+def _send_mail(subject, body):
+    import smtplib
+    from email.message import EmailMessage
+
+    host = os.getenv("SMTP_HOST", "").strip()
+    if not host or not NOTIFY_EMAIL_TO:
+        return
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = os.getenv("SMTP_FROM") or os.getenv("SMTP_USER") or "jupyterhub@localhost"
+    msg["To"] = ", ".join(NOTIFY_EMAIL_TO)
+    msg.set_content(body)
+    with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=20) as s:
+        if os.getenv("SMTP_STARTTLS", "1").strip() == "1":
+            s.starttls()
+        if os.getenv("SMTP_USER"):
+            s.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD", ""))
+        s.send_message(msg)
+
+
+async def notify_new_user(authenticator, handler, authentication):
+    import asyncio
+    from datetime import datetime, timezone
+
+    name = authentication["name"] if isinstance(authentication, dict) else authentication
+    if handler.find_user(name) is not None:
+        return authentication
+    admin_url = os.getenv("HUB_PUBLIC_URL", "").strip()
+    if admin_url:
+        admin_url = admin_url.rstrip("/") + "/admin"
+    else:
+        req = handler.request
+        admin_url = "%s://%s%sadmin" % (req.protocol, req.host, handler.hub.base_url)
+    body = (
+        "A new user has signed in to the VEClim tutorials JupyterHub and is waiting for approval.\n\n"
+        "User: %s\nTime: %s UTC\n\n"
+        "Approve or remove them here (box 'Waiting for approval' at the top):\n%s\n"
+        % (name, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), admin_url)
+    )
+    try:
+        await asyncio.get_running_loop().run_in_executor(
+            None, _send_mail, "VEClim JupyterHub: access request from %s" % name, body)
+        authenticator.log.info("Approval request e-mail sent for %s", name)
+    except Exception as e:
+        authenticator.log.error("Could not send approval request e-mail for %s: %s", name, e)
+    return authentication
+
+
+c.Authenticator.post_auth_hook = notify_new_user
 
 # --- Spawner: Docker ---
 c.JupyterHub.spawner_class = "dockerspawner.DockerSpawner"

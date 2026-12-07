@@ -7,12 +7,17 @@
     <img src="{{ base_url }}static/images/veclim_logo.png" alt="VEClim" style="height:80px;margin-bottom:1rem;">
     <h2 style="font-weight:600;">VEClim JupyterHub Control Panel</h2>
     <p>Early-warning decision support platform for climate-sensitive vector-borne disease risk</p>
-    <p style="margin-bottom:1.5rem;">If you haven't already done so, please send us an <a target="_blank" rel="noopener noreferrer" href="mailto:kamil@awkwardoldbugger.com?cc=kerguler@cyi.ac.cy&subject=Request%20access%20to%20VEClim%20resources">email</a> to request access. We are planning an expansion of our computational resources to ensure that we can provide access to anyone interested.</p>
+    {% set approved = user.admin or ('approved' in (user.groups | map(attribute='name') | list)) %}
+    {% if not approved %}
+      <p class="alert alert-warning" style="margin-bottom:1.5rem;">Your account <strong>{{ user.name }}</strong> is waiting for approval by an administrator. You will be able to start your server once it has been approved. If it is urgent, please send us an <a target="_blank" rel="noopener noreferrer" href="mailto:kamil@awkwardoldbugger.com?cc=kerguler@cyi.ac.cy&subject=Request%20access%20to%20VEClim%20resources">email</a>.</p>
+    {% endif %}
+    <p style="margin-bottom:1.5rem;">We are planning an expansion of our computational resources to ensure that we can provide access to anyone interested.</p>
   </div>
   <div class="container">
     <h1 class="visually-hidden">JupyterHub home page</h1>
     <div class="row">
       <div class="text-center">
+        {% if approved %}
         {% if default_server.active %}<a id="stop" role="button" class="btn btn-lg btn-danger">Stop My Server</a>{% endif %}
         <a id="start"
            role="button"
@@ -21,6 +26,7 @@
           {% if not default_server.active %}Start{% endif %}
           My Server
         </a>
+        {% endif %}
       </div>
     </div>
     {% if allow_named_servers %}

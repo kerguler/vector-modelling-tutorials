@@ -1,5 +1,63 @@
 {% extends "page.html" %}
 {% block main %}
+  <div id="approval-panel" class="container mt-3" style="display:none">
+    <div class="card border-warning">
+      <div class="card-header bg-warning-subtle">
+        <strong>Waiting for approval</strong> <span id="approval-count" class="badge bg-warning text-dark"></span>
+      </div>
+      <ul id="approval-list" class="list-group list-group-flush"></ul>
+    </div>
+  </div>
+  <script type="text/javascript">
+    (function () {
+      var GROUP = "approved";
+      var api = window.jhdata.base_url + "api/";
+      var headers = {"X-XSRFToken": window.jhdata.xsrf_token, "Content-Type": "application/json"};
+
+      function call(method, path, body) {
+        return fetch(api + path, {method: method, headers: headers, credentials: "same-origin",
+                                  body: body ? JSON.stringify(body) : undefined})
+          .then(function (r) { if (!r.ok) throw new Error(method + " " + path + ": " + r.status); return r.status === 204 ? null : r.json(); });
+      }
+
+      function row(name, created) {
+        var li = document.createElement("li");
+        li.className = "list-group-item d-flex align-items-center gap-2";
+        li.innerHTML = '<span class="me-auto"><strong></strong> <small class="text-muted"></small></span>' +
+          '<button class="btn btn-sm btn-success">Approve</button>' +
+          '<button class="btn btn-sm btn-outline-danger">Remove</button>';
+        li.querySelector("strong").textContent = name;
+        li.querySelector("small").textContent = created ? "signed in " + new Date(created).toLocaleString() : "";
+        var btns = li.querySelectorAll("button");
+        btns[0].onclick = function () {
+          btns[0].disabled = btns[1].disabled = true;
+          call("POST", "groups/" + GROUP + "/users", {users: [name]})
+            .then(function () { li.className += " list-group-item-success"; li.querySelector("small").textContent = "approved"; setTimeout(load, 800); })
+            .catch(function (e) { var m = li.querySelector("small"); m.className = "text-danger"; m.textContent = "failed: " + e.message; btns[0].disabled = btns[1].disabled = false; });
+        };
+        btns[1].onclick = function () {
+          btns[0].disabled = btns[1].disabled = true;
+          call("DELETE", "users/" + encodeURIComponent(name))
+            .then(load)
+            .catch(function (e) { var m = li.querySelector("small"); m.className = "text-danger"; m.textContent = "failed: " + e.message; btns[0].disabled = btns[1].disabled = false; });
+        };
+        return li;
+      }
+
+      function load() {
+        call("GET", "users?limit=1000").then(function (data) {
+          var users = Array.isArray(data) ? data : (data.items || []);
+          var pending = users.filter(function (u) { return !u.admin && (u.groups || []).indexOf(GROUP) < 0; });
+          var list = document.getElementById("approval-list");
+          list.innerHTML = "";
+          pending.forEach(function (u) { list.appendChild(row(u.name, u.created)); });
+          document.getElementById("approval-count").textContent = pending.length;
+          document.getElementById("approval-panel").style.display = pending.length ? "" : "none";
+        }).catch(function (e) { console.log("approval panel:", e); });
+      }
+      load();
+    })();
+  </script>
   <div id="react-admin-hook">
     <script id="jupyterhub-admin-config">
       window.api_page_limit = parseInt("{{ api_page_limit|safe }}")

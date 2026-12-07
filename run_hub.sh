@@ -74,9 +74,9 @@ main() {
   echo
   echo "✅ JupyterHub starting. Open: http://localhost"
   echo "   First time:"
-  echo "     1) Sign Up with username 'admin' (password of your choice)"
-  echo "     2) Log in as 'admin'"
-  echo "     3) Approve other users at /hub/admin"
+  echo "     1) Sign in with Google as an admin (admin_users in jupyterhub_config.py)"
+  echo "     2) New users sign in with Google and wait for approval"
+  echo "     3) Approve them at /hub/admin: Groups -> approved -> add the user"
   echo
 }
 
